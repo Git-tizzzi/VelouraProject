@@ -4,16 +4,62 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let editingId = null;
   let editingUsuarioId = null;
+  let imagenesProducto = [];
 
   const getVal = (id) => document.getElementById(id)?.value.trim() || '';
 
-  const crearListaImagenes = (imagenPrincipal, imagenesAdicionales) => {
-    const adicionales = (imagenesAdicionales || '')
-      .split('\n')
-      .map((linea) => linea.trim())
-      .filter(Boolean);
+  const archivoADataURL = (archivo) => new Promise((resolve, reject) => {
+    if (!archivo.type.startsWith('image/')) {
+      reject(new Error('El archivo seleccionado no es una imagen.'));
+      return;
+    }
 
-    return [...new Set([imagenPrincipal, ...adicionales].filter(Boolean))];
+    const lector = new FileReader();
+
+    lector.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    lector.onload = () => {
+      const imagen = new Image();
+
+      imagen.onerror = () => reject(new Error('No se pudo cargar la imagen.'));
+      imagen.onload = () => {
+        const maximo = 900;
+        const escala = Math.min(1, maximo / Math.max(imagen.width, imagen.height));
+
+        if (escala === 1 && archivo.size <= 350 * 1024) {
+          resolve(lector.result);
+          return;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(imagen.width * escala);
+        canvas.height = Math.round(imagen.height * escala);
+        canvas.getContext('2d').drawImage(imagen, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+
+      imagen.src = lector.result;
+    };
+
+    lector.readAsDataURL(archivo);
+  });
+
+  const renderPreviewImagenes = () => {
+    const contenedor = document.getElementById('previewImagenes');
+    if (!contenedor) return;
+
+    contenedor.innerHTML = imagenesProducto.map((src, indice) => `
+      <div class="preview-imagen-item">
+        <img src="${src}" alt="Imagen ${indice + 1}">
+        <button type="button" class="preview-imagen-eliminar" data-index="${indice}" title="Quitar imagen">&times;</button>
+      </div>
+    `).join('');
+  };
+
+  const reiniciarImagenes = () => {
+    imagenesProducto = [];
+    const input = document.getElementById('imagenesArchivo');
+    if (input) input.value = '';
+    renderPreviewImagenes();
   };
 
   function renderProductos() {
@@ -98,8 +144,6 @@ document.addEventListener('DOMContentLoaded', () => {
     ['stock', 'stock'],
     ['descripcion', 'descripcion'],
     ['caracteristicas', 'caracteristicas'],
-    ['imagen', 'imagen'],
-    ['imagenes', 'imagenes'],
     ['editingId', 'id']
   ];
 
@@ -132,6 +176,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  document.getElementById('imagenesArchivo')?.addEventListener('change', async (evento) => {
+    const archivos = Array.from(evento.target.files || []);
+    if (!archivos.length) return;
+
+    try {
+      const nuevas = await Promise.all(archivos.map(archivoADataURL));
+      imagenesProducto = [...imagenesProducto, ...nuevas];
+      renderPreviewImagenes();
+    } catch (error) {
+      alert(error.message || 'No se pudieron cargar las imágenes.');
+    } finally {
+      evento.target.value = '';
+    }
+  });
+
+  document.getElementById('previewImagenes')?.addEventListener('click', (evento) => {
+    const boton = evento.target.closest('.preview-imagen-eliminar');
+    if (!boton) return;
+
+    const indice = parseInt(boton.dataset.index);
+    if (Number.isNaN(indice)) return;
+
+    imagenesProducto.splice(indice, 1);
+    renderPreviewImagenes();
+  });
+
   const formProd = document.getElementById('formProductoAgregar');
   formProd?.addEventListener('submit', (evento) => {
     evento.preventDefault();
@@ -141,21 +211,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const stock = parseInt(getVal('stock'));
     const descripcion = getVal('descripcion');
     const caracteristicas = getVal('caracteristicas');
-    const imagen = getVal('imagen');
-    const imagenesAdicionales = getVal('imagenes');
     const editId = parseInt(getVal('editingId'));
 
     if (!nombre || Number.isNaN(precio) || Number.isNaN(stock)) {
       return alert('Complete el nombre, precio y stock correctamente.');
     }
-    if (!imagen) {
-      return alert('Ingrese la ruta o URL de la imagen principal.');
+    if (!imagenesProducto.length) {
+      return alert('Seleccioná al menos una imagen para el producto.');
     }
     if (stock < 0) {
       return alert('El stock no puede ser negativo.');
     }
 
-    const imagenes = crearListaImagenes(imagen, imagenesAdicionales);
+    const imagenes = [...new Set(imagenesProducto.filter(Boolean))];
+    const imagen = imagenes[0] || '';
     const productos = db.getProductos();
     const itemData = {
       nombre,
@@ -175,10 +244,16 @@ document.addEventListener('DOMContentLoaded', () => {
       productos.push({ id: Date.now(), ...itemData });
     }
 
-    db.saveProductos(productos);
+    try {
+      db.saveProductos(productos);
+    } catch (error) {
+      return alert('No hay espacio suficiente para guardar las imágenes. Probá con menos imágenes o más livianas.');
+    }
+
     renderVendedorTable();
     renderProductos();
     manageFormFields(pFields, null, 'submitProducto', ['Guardar cambios', 'Agregar producto']);
+    reiniciarImagenes();
     editingId = null;
   });
 
@@ -190,11 +265,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const producto = db.getProducto(id);
       if (producto) {
         editingId = id;
-        const datosFormulario = {
-          ...producto,
-          imagenes: (producto.imagenes || []).filter((img) => img !== producto.imagen).join('\n')
-        };
-        toggleForm(true, datosFormulario, pFields, 'submitProducto', ['Guardar cambios', 'Agregar producto']);
+        imagenesProducto = (producto.imagenes?.length ? producto.imagenes : [producto.imagen]).filter(Boolean);
+        renderPreviewImagenes();
+        toggleForm(true, producto, pFields, 'submitProducto', ['Guardar cambios', 'Agregar producto']);
       }
     } else if (evento.target.closest('.btn-eliminar-vendedor')) {
       handleItemDelete('¿Eliminar este producto?', db.getProductos, db.saveProductos, renderVendedorTable, id, renderProductos);

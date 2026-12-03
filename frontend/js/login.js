@@ -25,7 +25,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return 'index1.html';
   };
 
-  loginForm?.addEventListener('submit', (evento) => {
+  const mensajeError = (error) => error?.message || 'No se pudo conectar con el servidor.';
+
+  const guardarEingresar = (respuesta) => {
+    db.guardarSesion(respuesta.token, respuesta.usuario);
+    window.location.href = destinoPorRol(respuesta.usuario.rol);
+  };
+
+  loginForm?.addEventListener('submit', async (evento) => {
     evento.preventDefault();
 
     const mail = document.getElementById('email')?.value.trim().toLowerCase() || '';
@@ -33,21 +40,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!mail || !contraseña) return;
 
-    const usuario = db.getUsuarios().find((u) => (
-      u.mail.toLowerCase() === mail && u.contraseña === contraseña
-    ));
+    try {
+      const respuesta = await db.apiFetch('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ mail, password: contraseña })
+      });
 
-    if (!usuario) {
-      alert('Correo o contraseña incorrectos.');
-      return;
+      alert(`¡Bienvenido de nuevo, ${respuesta.usuario.nombre}!`);
+      guardarEingresar(respuesta);
+    } catch (error) {
+      alert(mensajeError(error));
     }
-
-    db.iniciarSesion(usuario);
-    alert(`¡Bienvenido de nuevo, ${usuario.nombre}!`);
-    window.location.href = destinoPorRol(usuario.rol);
   });
 
-  registroForm?.addEventListener('submit', (evento) => {
+  registroForm?.addEventListener('submit', async (evento) => {
     evento.preventDefault();
 
     const getVal = (id) => document.getElementById(id)?.value.trim() || '';
@@ -68,31 +74,23 @@ document.addEventListener('DOMContentLoaded', () => {
       return alert('Las contraseñas no coinciden.');
     }
 
-    const usuarios = db.getUsuarios();
-    const mailDuplicado = usuarios.some((u) => u.mail.toLowerCase() === mail);
+    try {
+      const respuesta = await db.apiFetch('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          nombre,
+          mail,
+          password: contraseña,
+          dni,
+          telefono,
+          direccion
+        })
+      });
 
-    if (mailDuplicado) {
-      alert('Ya existe una cuenta registrada con ese correo electrónico.');
-      document.getElementById('regEmail')?.focus();
-      return;
+      alert('¡Cuenta creada correctamente!');
+      guardarEingresar(respuesta);
+    } catch (error) {
+      alert(mensajeError(error));
     }
-
-    const nuevoUsuario = {
-      id: Date.now(),
-      nombre,
-      rol: 'Cliente',
-      mail,
-      contraseña,
-      dni,
-      direccion,
-      telefono
-    };
-
-    usuarios.push(nuevoUsuario);
-    db.saveUsuarios(usuarios);
-    db.iniciarSesion(nuevoUsuario);
-
-    alert('¡Cuenta creada correctamente!');
-    window.location.href = 'index1.html';
   });
 });

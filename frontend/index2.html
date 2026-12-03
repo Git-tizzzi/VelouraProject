@@ -52,12 +52,10 @@
             <label for="caracteristicas">Características</label>
             <textarea id="caracteristicas" rows="3"></textarea>
 
-            <label for="imagen">Imagen principal (URL o ruta)</label>
-            <input type="text" id="imagen" placeholder="Ej: img/CH.jpg" required>
-
-            <label for="imagenes">Imágenes adicionales para el carrusel</label>
-            <textarea id="imagenes" rows="3" placeholder="Una URL por línea"></textarea>
-            <p class="form-ayuda">Escribí una ruta o URL por línea. La imagen principal también se muestra en el carrusel.</p>
+            <label for="imagenesArchivo">Imágenes del producto</label>
+            <input type="file" id="imagenesArchivo" accept="image/*" multiple>
+            <p class="form-ayuda">La primera imagen será la principal. Podés seleccionar varias para el carrusel.</p>
+            <div id="previewImagenes" class="preview-imagenes"></div>
 
             <button id="submitProducto" type="submit">Agregar producto</button>
           </form>

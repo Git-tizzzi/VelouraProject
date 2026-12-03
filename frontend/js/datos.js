@@ -1,4 +1,8 @@
 (function () {
+  const API_URL = 'http://localhost:3000';
+  const CLAVE_TOKEN = 'token';
+  const CLAVE_USUARIO = 'usuarioLogueado';
+
   const PRODUCTOS_DEF = [
     {
       id: 1,
@@ -97,7 +101,125 @@
     telefono: usuario.telefono || ''
   });
 
+  const obtenerToken = () => localStorage.getItem(CLAVE_TOKEN);
+
+  const decodificarToken = (token) => {
+    try {
+      const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+      return JSON.parse(atob(payload));
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const tokenVigente = () => {
+    const token = obtenerToken();
+    if (!token) return false;
+
+    const payload = decodificarToken(token);
+    if (!payload || !payload.exp) return Boolean(payload);
+    return payload.exp * 1000 > Date.now();
+  };
+
+  const guardarSesion = (token, usuario) => {
+    if (token) localStorage.setItem(CLAVE_TOKEN, token);
+    if (usuario) localStorage.setItem(CLAVE_USUARIO, JSON.stringify(usuario));
+  };
+
+  const cerrarSesion = () => {
+    localStorage.removeItem(CLAVE_TOKEN);
+    localStorage.removeItem(CLAVE_USUARIO);
+  };
+
+  const getUsuarioLogueado = () => {
+    if (!tokenVigente()) {
+      cerrarSesion();
+      return null;
+    }
+
+    try {
+      return JSON.parse(localStorage.getItem(CLAVE_USUARIO));
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const apiFetch = async (ruta, opciones = {}) => {
+    const headers = new Headers(opciones.headers || {});
+    const token = obtenerToken();
+
+    if (opciones.body && !(opciones.body instanceof FormData)) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    const respuesta = await fetch(`${API_URL}${ruta}`, { ...opciones, headers });
+
+    let datos = null;
+    try {
+      datos = await respuesta.json();
+    } catch (error) {
+      datos = null;
+    }
+
+    if (!respuesta.ok) {
+      throw new Error(datos?.error || `Error ${respuesta.status}`);
+    }
+
+    return datos;
+  };
+
+  const protegerPagina = () => {
+    const pagina = window.location.pathname.split('/').pop().toLowerCase();
+    const rolesPorPagina = {
+      'index2.html': ['admin', 'vendedor'],
+      'index3.html': ['admin']
+    };
+    const rolesPermitidos = rolesPorPagina[pagina];
+    if (!rolesPermitidos) return true;
+
+    const usuario = getUsuarioLogueado();
+    if (!usuario) {
+      window.location.href = 'indexLog.html';
+      return false;
+    }
+
+    if (!rolesPermitidos.includes(String(usuario.rol).toLowerCase())) {
+      window.location.href = 'index1.html';
+      return false;
+    }
+
+    return true;
+  };
+
+  const actualizarBotonSesion = () => {
+    const boton = document.getElementById('btn-loginusr');
+    if (!boton) return;
+
+    const usuario = getUsuarioLogueado();
+
+    if (usuario) {
+      boton.textContent = 'Cerrar sesión';
+      boton.onclick = () => {
+        cerrarSesion();
+        window.location.href = 'indexLog.html';
+      };
+    } else {
+      boton.textContent = 'Acceder';
+      boton.onclick = () => {
+        window.location.href = 'indexLog.html';
+      };
+    }
+  };
+
   const VelouraDB = {
+    API_URL,
+    apiFetch,
+    obtenerToken,
+    guardarSesion,
+    tokenVigente,
+    protegerPagina,
     PRODUCTOS_DEF,
     USUARIOS_DEF,
     formatearPrecio,
@@ -112,15 +234,9 @@
     getVentas: () => leerLista('ventas', []),
     saveVentas: (lista) => guardarLista('ventas', lista),
 
-    getUsuarioLogueado: () => {
-      try {
-        return JSON.parse(localStorage.getItem('usuarioLogueado'));
-      } catch (error) {
-        return null;
-      }
-    },
-    iniciarSesion: (usuario) => localStorage.setItem('usuarioLogueado', JSON.stringify(usuario)),
-    cerrarSesion: () => localStorage.removeItem('usuarioLogueado'),
+    getUsuarioLogueado,
+    iniciarSesion: (usuario, token) => guardarSesion(token, usuario),
+    cerrarSesion,
 
     esHoy: (fechaISO) => {
       const fecha = new Date(fechaISO);
@@ -134,6 +250,9 @@
   window.VelouraDB = VelouraDB;
 
   document.addEventListener('DOMContentLoaded', () => {
+    protegerPagina();
+    actualizarBotonSesion();
+
     document.querySelectorAll('[data-logout]').forEach((elemento) => {
       elemento.addEventListener('click', (evento) => {
         evento.preventDefault();
